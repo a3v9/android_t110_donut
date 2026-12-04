@@ -1,0 +1,18 @@
+diff --git a/libc/private/bionic_tls.h b/libc/private/bionic_tls.h
+index 82c8cd9..54990e4 100644
+--- a/libc/private/bionic_tls.h
++++ b/libc/private/bionic_tls.h
+@@ -88,7 +88,12 @@ extern int __set_tls(void *ptr);
+ 
+ /* get the TLS */
+ #ifdef __arm__
+-#  define __get_tls() ( *((volatile void **) 0xffff0ff0) )
++/* SM-T110 port: ARMv6K/v7 kernels keep the TLS pointer in the CP15 TPIDRURO
++ * register and no longer mirror it at 0xffff0ff0. Ask the kernel's
++ * __kuser_get_tls helper (0xffff0fe0), which works from ARM and Thumb code
++ * on every kernel (it does the right thing for v5, v6 and v7 CPUs). */
++typedef void* (__kuser_get_tls_t)(void);
++#  define __get_tls() ( (volatile void *) (*(__kuser_get_tls_t *)0xffff0fe0)() )
+ #else
+ extern void*  __get_tls( void );
+ #endif

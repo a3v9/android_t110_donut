@@ -1,0 +1,157 @@
+diff --git a/libs/surfaceflinger/DisplayHardware/DisplayHardware.cpp b/libs/surfaceflinger/DisplayHardware/DisplayHardware.cpp
+index ab02fa0..aed68ef 100644
+--- a/libs/surfaceflinger/DisplayHardware/DisplayHardware.cpp
++++ b/libs/surfaceflinger/DisplayHardware/DisplayHardware.cpp
+@@ -244,7 +244,7 @@ void DisplayHardware::init(uint32_t dpy)
+     mConfig  = config;
+     mSurface = surface;
+     mContext = context;
+-    mFormat  = GGL_PIXEL_FORMAT_RGB_565;
++    mFormat  = mDisplaySurface->format; // SM-T110 port: real fb layout
+     
+     hw_module_t const* module;
+ 
+diff --git a/libs/surfaceflinger/VRamHeap.cpp b/libs/surfaceflinger/VRamHeap.cpp
+old mode 100644
+new mode 100755
+index 5f633bd..5593fc4
+--- a/libs/surfaceflinger/VRamHeap.cpp
++++ b/libs/surfaceflinger/VRamHeap.cpp
+@@ -75,10 +75,16 @@ SurfaceHeapManager::~SurfaceHeapManager()
+ void SurfaceHeapManager::onFirstRef()
+ {
+     if (global_pmem_heap) {
+-        const char* device = "/dev/pmem";
+-        mPMemHeap = new PMemHeap(device, PMEM_SIZE);
+-        if (mPMemHeap->base() == MAP_FAILED) {
+-            mPMemHeap.clear();
++        char value[PROPERTY_VALUE_MAX];
++        property_get("debug.sf.use_pmem", value, "1");
++        if (atoi(value) != 0) {
++            const char* device = "/dev/pmem";
++            mPMemHeap = new PMemHeap(device, PMEM_SIZE);
++            if (mPMemHeap->base() == MAP_FAILED) {
++                mPMemHeap.clear();
++                global_pmem_heap = 0;
++            }
++        } else {
+             global_pmem_heap = 0;
+         }
+     }
+diff --git a/libs/ui/EGLDisplaySurface.cpp b/libs/ui/EGLDisplaySurface.cpp
+index d06c98b..bc9208a 100644
+--- a/libs/ui/EGLDisplaySurface.cpp
++++ b/libs/ui/EGLDisplaySurface.cpp
+@@ -396,9 +396,13 @@ status_t EGLDisplaySurface::mapFrameBuffer()
+ 
+     uint32_t flags = PAGE_FLIP;
+     if (ioctl(fd, FBIOPUT_VSCREENINFO, &info) == -1) {
++        // SM-T110 port: retry single-buffered before giving up on 565
+         info.yres_virtual = info.yres;
+         flags &= ~PAGE_FLIP;
+         LOGW("FBIOPUT_VSCREENINFO failed, page flipping not supported");
++        if (ioctl(fd, FBIOPUT_VSCREENINFO, &info) == -1)
++            LOGW("FBIOPUT_VSCREENINFO (565, single buffer) failed, "
++                 "keeping the driver's current mode");
+     }
+ 
+     if (info.yres_virtual < info.yres * 2) {
+@@ -411,6 +415,24 @@ status_t EGLDisplaySurface::mapFrameBuffer()
+     if (ioctl(fd, FBIOGET_VSCREENINFO, &info) == -1)
+         return -errno;
+ 
++    // SM-T110 port: newer fb drivers may ignore the 565 request; use
++    // whatever layout the driver actually reports.
++    int format;
++    if (info.bits_per_pixel == 16) {
++        format = GGL_PIXEL_FORMAT_RGB_565;
++    } else if (info.bits_per_pixel == 32 && info.red.offset == 16) {
++        format = GGL_PIXEL_FORMAT_BGRA_8888;
++    } else if (info.bits_per_pixel == 32 && info.red.offset == 0) {
++        format = info.transp.length ? GGL_PIXEL_FORMAT_RGBA_8888
++                                    : GGL_PIXEL_FORMAT_RGBX_8888;
++    } else {
++        LOGE("unsupported framebuffer layout: bpp=%d r=%u:%u",
++                info.bits_per_pixel, info.red.offset, info.red.length);
++        return -EINVAL;
++    }
++    if (info.yres_virtual < info.yres * 2)
++        flags &= ~PAGE_FLIP;
++
+     int refreshRate = 1000000000000000LLU /
+     (
+             uint64_t( info.upper_margin + info.lower_margin + info.yres )
+@@ -470,6 +492,11 @@ status_t EGLDisplaySurface::mapFrameBuffer()
+     if (finfo.smem_len <= 0)
+         return -errno;
+ 
++    if ((flags & PAGE_FLIP) && finfo.smem_len < finfo.line_length*info.yres*2) {
++        LOGW("framebuffer too small for page flipping (%u bytes)", finfo.smem_len);
++        flags &= ~PAGE_FLIP;
++    }
++
+     /*
+      * Open and map the display.
+      */
+@@ -509,7 +536,7 @@ status_t EGLDisplaySurface::mapFrameBuffer()
+         mFb[i].height  = info.yres;
+         mFb[i].stride  = finfo.line_length / (info.bits_per_pixel >> 3);
+         mFb[i].data    = (GGLubyte*)(offscreen[i]);
+-        mFb[i].format  = GGL_PIXEL_FORMAT_RGB_565;
++        mFb[i].format  = format;
+     }
+     return fd;
+ }
+diff --git a/libs/ui/ICameraService.cpp b/libs/ui/ICameraService.cpp
+index e5687fe..c96aa97 100644
+--- a/libs/ui/ICameraService.cpp
++++ b/libs/ui/ICameraService.cpp
+@@ -40,7 +40,7 @@ public:
+         Parcel data, reply;
+         data.writeInterfaceToken(ICameraService::getInterfaceDescriptor());
+         data.writeStrongBinder(cameraClient->asBinder());
+-        remote()->transact(BnCameraService::CONNECT, data, &reply);
++        remote()->transact(ICameraService::CONNECT, data, &reply);
+         return interface_cast<ICamera>(reply.readStrongBinder());
+     }
+ };
+diff --git a/opengl/libs/GLES_CM/gl.cpp b/opengl/libs/GLES_CM/gl.cpp
+index 384b59a..190196a 100644
+--- a/opengl/libs/GLES_CM/gl.cpp
++++ b/opengl/libs/GLES_CM/gl.cpp
+@@ -79,8 +79,7 @@ void glVertexPointerBounds(GLint size, GLenum type,
+ 
+     #define CALL_GL_API(_api, ...)                              \
+          asm volatile(                                          \
+-            "mov   r12, #0xFFFF0FFF   \n"                       \
+-            "ldr   r12, [r12, #-15]   \n"                       \
++            "mrc   p15, 0, r12, c13, c0, 3 \n" /* TPIDRURO (ARMv6K+) */ \
+             "ldr   r12, [r12, %[tls]] \n"                       \
+             "cmp   r12, #0            \n"                       \
+             "ldrne pc,  [r12, %[api]] \n"                       \
+diff --git a/services/java/com/android/server/WindowManagerService.java b/services/java/com/android/server/WindowManagerService.java
+index d4c27b7..3f517eb 100644
+--- a/services/java/com/android/server/WindowManagerService.java
++++ b/services/java/com/android/server/WindowManagerService.java
+@@ -5191,12 +5191,19 @@ public class WindowManagerService extends IWindowManager.Stub implements Watchdo
+                     boolean screenIsOff = !mPowerManager.screenIsOn();
+                     boolean screenIsDim = !mPowerManager.screenIsBright();
+                     if (screenIsOff) {
+-                        if (!mPolicy.isWakeAbsMovementTq(event.deviceId,
++                        if ((device.classes & RawInputEvent.CLASS_TOUCHSCREEN) != 0) {
++                            // Touchscreens always wake the device; never
++                            // drop their movement.
++                            event.flags |= WindowManagerPolicy.FLAG_WOKE_HERE;
++                            mPowerManager.userActivity(event.when, false,
++                                    TOUCH_EVENT);
++                        } else if (!mPolicy.isWakeAbsMovementTq(event.deviceId,
+                                 device.classes, event)) {
+                             //Log.i(TAG, "dropping because screenIsOff and !isWakeKey");
+                             return false;
++                        } else {
++                            event.flags |= WindowManagerPolicy.FLAG_WOKE_HERE;
+                         }
+-                        event.flags |= WindowManagerPolicy.FLAG_WOKE_HERE;
+                     }
+                     if (screenIsDim) {
+                         event.flags |= WindowManagerPolicy.FLAG_BRIGHT_HERE;

@@ -1,0 +1,19 @@
+diff --git a/libcore/sql/src/main/native/sub.mk b/libcore/sql/src/main/native/sub.mk
+index d84e0b6..f233b90 100644
+--- a/libcore/sql/src/main/native/sub.mk
++++ b/libcore/sql/src/main/native/sub.mk
+@@ -9,6 +9,14 @@ LOCAL_SRC_FILES := \
+ LOCAL_C_INCLUDES += \
+ 	external/sqlite/dist
+ 
++# On the ARM EABI, va_list is a struct, so it cannot be passed as a
++# char* to sqlite3_vmprintf() the way the sqlite-jdbc code assumes on
++# ABIs where va_list is a pointer.  Force the portable sqlite3_mprintf()
++# fallback path in sqlite_jni.c.
++ifeq ($(TARGET_ARCH),arm)
++LOCAL_CFLAGS += -DCANT_PASS_VALIST_AS_CHARPTR
++endif
++
+ # Any shared/static libs that are listed here must also
+ # be listed in libs/nativehelper/Android.mk.
+ # TODO: fix this requirement

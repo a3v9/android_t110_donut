@@ -1,0 +1,39 @@
+diff --git a/power/Android.mk b/power/Android.mk
+index a524d0e..42fe73b 100644
+--- a/power/Android.mk
++++ b/power/Android.mk
+@@ -6,3 +6,8 @@ ifeq ($(QEMU_HARDWARE),true)
+   LOCAL_SRC_FILES += power/power_qemu.c
+   LOCAL_CFLAGS    += -DQEMU_POWER=1
+ endif
++
++# SM-T110 port: blank the panel via its backlight instead of /sys/power/state
++ifneq ($(BOARD_POWER_PANEL_BL_POWER),)
++  LOCAL_CFLAGS += -DPOWER_PANEL_BL_POWER=\"$(BOARD_POWER_PANEL_BL_POWER)\"
++endif
+diff --git a/power/power.c b/power/power.c
+index 0309db7..84a075d 100644
+--- a/power/power.c
++++ b/power/power.c
+@@ -170,6 +170,21 @@ set_screen_state(int on)
+     //LOGI("go_to_sleep eventTime=%lld now=%lld g_error=%s\n", eventTime,
+       //      systemTime(), strerror(g_error));
+ 
++#ifdef POWER_PANEL_BL_POWER
++    /* SM-T110 port: kernel 3.4 has autosleep instead of earlysuspend, so
++     * writing "on"/"mem" to /sys/power/state would fail or suspend the
++     * whole SoC. Just power the panel backlight down/up instead
++     * (FB_BLANK_POWERDOWN = 4, FB_BLANK_UNBLANK = 0). */
++    {
++        int fd = open(POWER_PANEL_BL_POWER, O_WRONLY);
++        if (fd >= 0) {
++            write(fd, on ? "0\n" : "4\n", 2);
++            close(fd);
++        }
++        return 0;
++    }
++#endif
++
+     if (g_error) return g_error;
+ 
+     char buf[32];

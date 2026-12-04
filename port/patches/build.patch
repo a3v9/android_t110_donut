@@ -1,0 +1,69 @@
+diff --git a/core/definitions.mk b/core/definitions.mk
+index 9b3a03d..db63d3e 100644
+--- a/core/definitions.mk
++++ b/core/definitions.mk
+@@ -1126,7 +1126,8 @@ $(HOST_CXX) \
+ 	$(call normalize-host-libraries,$(PRIVATE_ALL_STATIC_LIBRARIES)) \
+ 	$(call normalize-host-libraries,$(PRIVATE_ALL_SHARED_LIBRARIES)) \
+ 	-o $@ \
+-	$(PRIVATE_LDLIBS)
++	$(PRIVATE_LDLIBS) \
++	-lpthread -ldl -lrt
+ endef
+ endif
+ 
+diff --git a/core/main.mk b/core/main.mk
+index aaf5a76..f84fa94 100644
+--- a/core/main.mk
++++ b/core/main.mk
+@@ -90,14 +90,14 @@ endif
+ ifneq ($(HOST_OS),windows)
+ 
+ # Check for the correct version of java
+-java_version := $(shell java -version 2>&1 | head -n 1 | grep '[ "]1\.5[\. "$$]')
++java_version := $(shell java -version 2>&1 | head -n 1 | grep '[ "]1\.[56][\. "$$]')
+ ifeq ($(strip $(java_version)),)
+ $(info ************************************************************)
+ $(info You are attempting to build with the incorrect version)
+ $(info of java.)
+ $(info $(space))
+ $(info Your version is: $(shell java -version 2>&1 | head -n 1).)
+-$(info The correct version is: 1.5.)
++$(info The correct version is: 1.5 or 1.6 (SM-T110 port).)
+ $(info $(space))
+ $(info Please follow the machine setup instructions at)
+ $(info $(space)$(space)$(space)$(space)http://source.android.com/download)
+@@ -106,14 +106,14 @@ $(error stop)
+ endif
+ 
+ # Check for the correct version of javac
+-javac_version := $(shell javac -version 2>&1 | head -n 1 | grep '[ "]1\.5[\. "$$]')
++javac_version := $(shell javac -version 2>&1 | head -n 1 | grep '[ "]1\.[56][\. "$$]')
+ ifeq ($(strip $(javac_version)),)
+ $(info ************************************************************)
+ $(info You are attempting to build with the incorrect version)
+ $(info of javac.)
+ $(info $(space))
+ $(info Your version is: $(shell javac -version 2>&1 | head -n 1).)
+-$(info The correct version is: 1.5.)
++$(info The correct version is: 1.5 or 1.6 (SM-T110 port).)
+ $(info $(space))
+ $(info Please follow the machine setup instructions at)
+ $(info $(space)$(space)$(space)$(space)http://source.android.com/download)
+diff --git a/tools/dexpreopt/Android.mk b/tools/dexpreopt/Android.mk
+index 40aeee2..d6ccdf7 100644
+--- a/tools/dexpreopt/Android.mk
++++ b/tools/dexpreopt/Android.mk
+@@ -23,9 +23,9 @@ include $(BUILD_SYSTEM)/host_prebuilt.mk
+ DEXPREOPT := $(LOCAL_INSTALLED_MODULE)
+ 
+ # The script uses some other tools; make sure that they're
+-# installed along with it.
+-tools := \
+-	emulator$(HOST_EXECUTABLE_SUFFIX)
++# installed along with it.  The emulator is not needed for this
++# board build (it is disabled), so it is not listed here.
++tools :=
+ 
+ $(DEXPREOPT): | $(addprefix $(HOST_OUT_EXECUTABLES)/,$(tools))
+ 

@@ -1,0 +1,18 @@
+# 32-bit Ubuntu 14.04 build host for AOSP 1.6 (Donut)
+FROM docker.io/i386/ubuntu:trusty-20191217
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        gcc-4.4 g++-4.4 gcc g++ make bison flex gperf \
+        python2.7 python zip unzip zlib1g-dev libncurses5-dev \
+        libx11-dev libsdl1.2-dev libreadline6-dev \
+        openjdk-6-jdk ca-certificates file bc procps xz-utils \
+        libswitch-perl rsync \
+    && rm -rf /var/lib/apt/lists/* \
+    && update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-4.4 100 \
+    && update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-4.4 100 \
+    && update-alternatives --install /usr/bin/cc  cc  /usr/bin/gcc-4.4 100 \
+    && update-alternatives --install /usr/bin/c++ c++ /usr/bin/g++-4.4 100
+
+ENV USER=builder LANG=C LC_ALL=C
+WORKDIR /src

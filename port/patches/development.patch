@@ -1,0 +1,81 @@
+diff --git a/emulator/keymaps/qwerty.kl b/emulator/keymaps/qwerty.kl
+index c525fdd..373e0b1 100644
+--- a/emulator/keymaps/qwerty.kl
++++ b/emulator/keymaps/qwerty.kl
+@@ -27,6 +27,7 @@ key 232   DPAD_CENTER       WAKE_DROPPED
+ key 108   DPAD_DOWN         WAKE_DROPPED
+ key 103   DPAD_UP           WAKE_DROPPED
+ key 102   HOME              WAKE
++key 172   HOME              WAKE
+ key 105   DPAD_LEFT         WAKE_DROPPED
+ key 106   DPAD_RIGHT        WAKE_DROPPED
+ key 115   VOLUME_UP
+diff --git a/emulator/qtools/dmtrace.cpp b/emulator/qtools/dmtrace.cpp
+old mode 100644
+new mode 100755
+index 6d9250a..385abd3
+--- a/emulator/qtools/dmtrace.cpp
++++ b/emulator/qtools/dmtrace.cpp
+@@ -152,7 +152,7 @@ void DmTrace::addFunction(int functionId, const char *clazz,
+     addFunction(functionId, name);
+ }
+ 
+-void DmTrace::parseAndAddFunction(int functionId, const char *name)
++void DmTrace::parseAndAddFunction(int functionId, char *name)
+ {
+     // Parse the "name" string into "class", "method" and "signature".
+     // The "name" string should look something like this:
+diff --git a/emulator/qtools/dmtrace.h b/emulator/qtools/dmtrace.h
+old mode 100644
+new mode 100755
+index 6e20921..e27b8aa
+--- a/emulator/qtools/dmtrace.h
++++ b/emulator/qtools/dmtrace.h
+@@ -24,7 +24,7 @@ class DmTrace {
+     void        addFunction(int functionId, const char *name);
+     void        addFunction(int functionId, const char *clazz, const char *method,
+                             const char *sig);
+-    void        parseAndAddFunction(int functionId, const char *name);
++    void        parseAndAddFunction(int functionId, char *name);
+     void        addThread(int threadId, const char *name);
+     void        updateName(int threadId, const char *name);
+ 
+diff --git a/emulator/qtools/q2dm.cpp b/emulator/qtools/q2dm.cpp
+old mode 100644
+new mode 100755
+index 74dbaeb..22eefaa
+--- a/emulator/qtools/q2dm.cpp
++++ b/emulator/qtools/q2dm.cpp
+@@ -225,7 +225,7 @@ int main(int argc, char **argv)
+             function->id = nextFunctionId;
+             nextFunctionId += 4;
+             uint32_t flags = function->region->flags;
+-            const char *name = function->name;
++            char *name = (char*)function->name;
+             if (flags & region_type::kIsKernelRegion) {
+                 // To distinguish kernel function names from user library
+                 // names, add a marker to the name.
+diff --git a/emulator/qtools/trace_reader.cpp b/emulator/qtools/trace_reader.cpp
+old mode 100644
+new mode 100755
+index d2af64f..3eb0cc3
+--- a/emulator/qtools/trace_reader.cpp
++++ b/emulator/qtools/trace_reader.cpp
+@@ -20,7 +20,7 @@ struct DexSymList {
+ };
+ 
+ // Declare static functions used in this file
+-static char *ExtractDexPathFromMmap(const char *mmap_path);
++static char *ExtractDexPathFromMmap(char *mmap_path);
+ static void CopyDexSymbolsToArray(DexFileList *dexfile,
+                                   DexSymList *head, int num_symbols);
+ 
+@@ -1007,7 +1007,7 @@ void TraceReaderBase::ParseDexList(const char *filename)
+ // If the pathname is not of the expected form, then NULL is returned.
+ // The space for the extracted path is allocated in this routine and should
+ // be freed by the caller after it is no longer needed.
+-static char *ExtractDexPathFromMmap(const char *mmap_path)
++static char *ExtractDexPathFromMmap(char *mmap_path)
+ {
+     char *end = rindex(mmap_path, '@');
+     if (end == NULL)

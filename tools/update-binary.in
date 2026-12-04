@@ -1,0 +1,68 @@
+#!/sbin/sh
+# Android 1.6 (Donut) for the Samsung Galaxy Tab 3 Lite SM-T110 - recovery installer
+# Needs a custom recovery (TWRP/CWM); writes ONLY the KERNEL and SYSTEM partitions.
+# Called by recovery as: update-binary <api> <outfd> <zipfile>
+
+OUTFD=/proc/self/fd/$2
+ZIP="$3"
+
+ui_print() { echo "ui_print $1" > "$OUTFD"; echo "ui_print" > "$OUTFD"; }
+abort() { ui_print "ERROR: $1"; ui_print "Nothing more was written."; exit 1; }
+
+BOOT_SIZE=@BOOT_SIZE@
+BOOT_MD5=@BOOT_MD5@
+SYSTEM_SIZE=@SYSTEM_SIZE@
+SYSTEM_MD5=@SYSTEM_MD5@
+
+ui_print "Android 1.6 (Donut) for SM-T110"
+ui_print "-------------------------------"
+
+# --- device check ---------------------------------------------------------
+DEV=$(getprop ro.product.device)
+case "$DEV" in
+  goyawifi*|goya*|"") ;;
+  *) abort "this zip is for the SM-T110 (goyawifi), not '$DEV'" ;;
+esac
+
+# --- locate partitions (PIT names, fallback to known block numbers) --------
+find_part() {
+  for d in /dev/block/platform/*/by-name/$1 /dev/block/by-name/$1; do
+    [ -e "$d" ] && { readlink -f "$d"; return; }
+  done
+  echo "$2"
+}
+KERNEL=$(find_part KERNEL /dev/block/mmcblk0p10)
+SYSTEM=$(find_part SYSTEM /dev/block/mmcblk0p15)
+[ "$KERNEL" = /dev/block/mmcblk0p10 ] || abort "KERNEL is $KERNEL, expected mmcblk0p10"
+[ "$SYSTEM" = /dev/block/mmcblk0p15 ] || abort "SYSTEM is $SYSTEM, expected mmcblk0p15"
+ui_print "KERNEL = $KERNEL"
+ui_print "SYSTEM = $SYSTEM"
+
+# --- refuse to install over a newer Android's /data -----------------------
+mount /data 2>/dev/null
+if [ -e /data/system/packages.xml ] && [ ! -e /data/.t110-donut ]; then
+  abort "/data still holds a newer Android. Do 'Wipe > Factory reset' first, then flash this zip again."
+fi
+if mountpoint -q /data 2>/dev/null || grep -q " /data " /proc/mounts; then
+  touch /data/.t110-donut
+fi
+
+# --- flash -----------------------------------------------------------------
+umount /system 2>/dev/null
+
+flash() { # <name> <image> <partition> <size> <md5>
+  ui_print "Writing $1..."
+  unzip -p "$ZIP" "$2" | dd of="$3" bs=4096 2>/dev/null || abort "writing $1 failed"
+  sync
+  got=$(dd if="$3" bs=1024 count=$(($4 / 1024)) 2>/dev/null | md5sum | cut -d' ' -f1)
+  [ "$got" = "$5" ] || abort "$1 verify failed ($got != $5). Reflash or restore your backup!"
+  ui_print "  $1 verified OK"
+}
+
+flash boot   boot.img   "$KERNEL" $BOOT_SIZE   $BOOT_MD5
+flash system system.img "$SYSTEM" $SYSTEM_SIZE $SYSTEM_MD5
+
+ui_print " "
+ui_print "Done. First boot takes 3-5 minutes (Dalvik optimises every app)."
+ui_print "ADB is on from early boot: adb logcat / adb shell dmesg"
+exit 0
